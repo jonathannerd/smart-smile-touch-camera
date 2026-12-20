@@ -1,85 +1,65 @@
-<div align="center">
-  <img src="docs/raspberry-pi-5.jpg" alt="Raspberry Pi 5" width="620">
+<h1 align="center">Smart Smile &amp; Touch Camera</h1>
 
-  # Smart Smile & Touch Camera
+<p align="center">
+  <strong>Smile to take a photo. Tap the sensor to start or stop a video.</strong><br>
+  Watch the live feed and download your latest captures from a browser on the same network.
+</p>
 
-  **A Raspberry Pi 5 camera that captures smiles, records on touch, and streams to a browser.**
-
-  ![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
-  ![Raspberry Pi](https://img.shields.io/badge/Raspberry_Pi-5-C51A4A?logo=raspberrypi&logoColor=white)
-  ![OpenCV](https://img.shields.io/badge/OpenCV-smile_detection-5C3EE8?logo=opencv&logoColor=white)
-  ![Flask](https://img.shields.io/badge/Flask-live_dashboard-000?logo=flask&logoColor=white)
-</div>
-
-## Features
-
-- a live video feed in a web browser;
-- automatic smile-triggered photos;
-- touch-sensor-controlled video recording; and
-- download links for the latest photo and video.
-
-![Raspberry Pi 5 touch-sensor wiring](docs/wiring-diagram.png)
+<p align="center">
+  <a href="#hardware-and-wiring">Wiring</a> &nbsp;·&nbsp;
+  <a href="#setup">Setup</a> &nbsp;·&nbsp;
+  <a href="#run-the-camera">Run</a> &nbsp;·&nbsp;
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
 
 ## How it works
 
-The program uses one continuous camera loop for three jobs:
+On the Raspberry Pi 5, a single [Python capture loop](smileTouchCamera.py) reads 1280 × 720 frames from Picamera2.
 
-1. It converts each frame to JPEG and streams it through a Flask webpage.
-2. It checks faces for smiles with OpenCV Haar cascades. After a smile is detected, it saves a timestamped JPG.
-3. While recording is enabled, it writes the frames to a timestamped MJPG AVI file.
+- **OpenCV** uses Haar cascades to find faces and check each one for a smile. The camera saves a timestamped JPEG, then waits three seconds before taking another photo.
+- A **capacitive touch sensor** on GPIO17 toggles recording. The first tap starts an MJPEG recording. The second saves the AVI file for download.
+- **Flask** streams the latest JPEG frames to the browser. The dashboard checks recording status, recent events and filenames once a second.
 
-Touching the capacitive sensor toggles recording:
+## Hardware and wiring
 
-- first touch: start recording;
-- second touch: stop and save the video.
+<p align="center">
+  <a href="docs/raspberry-pi-5.jpg"><img src="docs/raspberry-pi-5.jpg" alt="Raspberry Pi 5 with the camera ribbon cable attached" width="27%"></a>
+  &nbsp;
+  <a href="docs/ov5647-camera.jpg"><img src="docs/ov5647-camera.jpg" alt="OV5647 camera module and ribbon cable" width="27%"></a>
+  <br>
+  <sub>Raspberry Pi 5 and OV5647 camera module</sub>
+</p>
 
-The browser interface displays the current event, recording state, latest filenames, and download links.
+With the Pi powered off, connect the 5 MP OV5647 camera to `CAM/DISP 0` using a 22-pin to 15-pin CSI ribbon cable. Use three jumper wires to connect the capacitive touch sensor.
 
-```mermaid
-flowchart TD
-    A["OV5647 camera frame"] --> B["Browser MJPEG stream"]
-    A --> C["OpenCV smile detection"]
-    A --> D["MJPG video writer"]
-    C --> E["Timestamped photo"]
-    F["GPIO17 touch sensor"] --> D
-```
+![Touch sensor wiring. VCC connects to physical pin 1 for 3.3 V, GND to pin 6, and OUT to pin 11 for GPIO17.](docs/wiring-diagram.png)
 
-## Hardware
+Use **3.3 V** for the sensor. Match the labels on your module to the physical pins on the Pi.
 
-- Raspberry Pi 5
-- OV5647 5 MP CSI camera
-- 22-pin-to-15-pin Raspberry Pi 5 camera cable
-- Capacitive touch sensor
-- Three jumper wires
-- Ethernet cable, if using a direct connection to a computer
+| Sensor | Raspberry Pi 5 |
+| --- | --- |
+| VCC / + | Pin 1 (3.3 V) |
+| GND / − | Pin 6 (ground) |
+| OUT / SIG | Pin 11 (GPIO17) |
 
-### Touch-sensor wiring
+## Setup
 
-| Sensor pin | Raspberry Pi connection | Purpose |
-| --- | --- | --- |
-| VCC / `+` | Physical pin 1 (`3.3V`) | Powers the sensor safely |
-| GND / `-` | Physical pin 6 (`GND`) | Ground |
-| OUT / SIG | Physical pin 11 (`GPIO17`) | Recording toggle signal |
+### 1. Install the software
 
-Use 3.3 V for the sensor. Raspberry Pi GPIO pins are not 5 V tolerant.
-
-The OV5647 camera connects to the Raspberry Pi 5 `CAM/DISP 0` connector.
-
-## Software installation
-
-The project was built on Raspberry Pi OS Lite. Install the required packages:
+On Raspberry Pi OS Lite, clone the repository and install the [required packages](requirements-apt.txt).
 
 ```bash
+cd ~
 sudo apt update
-sudo apt install -y \
-  python3-picamera2 \
-  python3-opencv \
-  opencv-data \
-  python3-gpiozero \
-  python3-flask
+sudo apt install -y git
+git clone https://github.com/jonathannerd/smart-smile-touch-camera.git
+cd smart-smile-touch-camera
+sudo apt install -y $(cat requirements-apt.txt)
 ```
 
-Enable the OV5647 camera by adding these lines to `/boot/firmware/config.txt`:
+### 2. Configure the camera
+
+Edit `/boot/firmware/config.txt` so its `[all]` section includes the [camera settings](camera-config.txt) below. Replace any existing `camera_auto_detect` line in that section.
 
 ```ini
 [all]
@@ -87,100 +67,30 @@ camera_auto_detect=0
 dtoverlay=ov5647,cam0
 ```
 
-Then reboot and verify that the camera is detected:
+Run `sudo reboot`. After the Pi restarts, reconnect and run `rpicam-hello --list-cameras`. Look for `ov5647` in the output.
+
+## Run the camera
+
+The default output folders are `/home/pi/smileTouchProject/photos` and `/home/pi/smileTouchProject/videos`. If your account uses another home directory, update `photoFolder` and `videoFolder` in [smileTouchCamera.py](smileTouchCamera.py) before starting.
 
 ```bash
-sudo reboot
-rpicam-hello --list-cameras
-```
-
-## Run the project
-
-Clone the repository and start the program:
-
-```bash
-git clone https://github.com/jonathannerd/smart-smile-touch-camera.git
-cd smart-smile-touch-camera
+cd ~/smart-smile-touch-camera
+hostname -I
 python3 smileTouchCamera.py
 ```
 
-The program saves files in:
+Open `http://<pi-address>:5000` on a device on the same trusted network. Use the Pi’s local IP address from `hostname -I`. The address printed by the script, `http://192.168.2.2:5000`, is an example from the original Ethernet setup.
 
-```text
-/home/pi/smileTouchProject/photos
-/home/pi/smileTouchProject/videos
-```
-
-Open the Pi's port `5000` in a browser. In the original direct-Ethernet setup, the address was:
-
-```text
-http://192.168.2.2:5000
-```
-
-If your Pi has a different IP address, use that address instead.
-
-## Browser controls
-
-The webpage provides:
-
-- the continuous live camera stream;
-- the latest event message;
-- the current recording state;
-- the latest saved photo and video filenames;
-- **Download Latest Photo**; and
-- **Download Latest Video**.
-
-## Project structure
-
-```text
-.
-├── README.md
-├── camera-config.txt
-├── docs
-│   ├── ov5647-camera.jpg
-│   ├── raspberry-pi-5.jpg
-│   └── wiring-diagram.png
-├── requirements-apt.txt
-└── smileTouchCamera.py
-```
+1. Smile at the camera. When the dashboard reports a saved photo, select **Download Latest Photo**.
+2. Tap the sensor and check that the dashboard shows **Recording: YES**.
+3. Tap again. Once the filename appears, select **Download Latest Video**.
 
 ## Troubleshooting
 
-### Camera is not detected
-
-- Check both ends of the ribbon cable and replace it if it is damaged.
-- Confirm that the camera is connected to `CAM/DISP 0`.
-- Confirm the `dtoverlay=ov5647,cam0` setting.
-- Run `rpicam-hello --list-cameras`.
-
-### OpenCV cannot load the cascade files
-
-Install `opencv-data` and confirm these files exist:
-
-```text
-/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml
-/usr/share/opencv4/haarcascades/haarcascade_smile.xml
-```
-
-### Touch sensor does not respond
-
-- Confirm that OUT is connected to GPIO17, physical pin 11.
-- Confirm that VCC is connected to 3.3 V and GND to ground.
-- The program intentionally uses `pull_up=True`.
-
-### Browser cannot connect
-
-- Confirm that the computer and Raspberry Pi are on the same local network.
-- Confirm the Pi's current IP address with `hostname -I`.
-- Open `http://<pi-ip-address>:5000`.
-
-### AVI file does not play
-
-The video uses the MJPG codec in an AVI container. VLC can play this format, or it can be converted with FFmpeg.
-
-## Known limitations
-
-- Haar-cascade smile detection is less reliable in low light, at an angle, or when the image is out of focus.
-- The program detects a smile-like pattern; it does not identify the person.
-- Photos and videos are stored locally rather than uploaded automatically.
-- The browser must be able to reach the Raspberry Pi over the local network.
+| Symptom | What to check |
+| --- | --- |
+| No camera listed | With the Pi off, reseat both ends of the ribbon cable. Check `CAM/DISP 0` and the `ov5647,cam0` overlay. |
+| OpenCV cannot load a cascade | Install `opencv-data`. Check for `haarcascade_frontalface_default.xml` and `haarcascade_smile.xml` under `/usr/share/opencv4/haarcascades/`. |
+| Touches do not toggle recording | Check the three connections above. The script uses `pull_up=True` and listens for the GPIO Zero button’s `when_released` event by default. |
+| The dashboard does not load | Confirm both devices are on the same local network and use the Pi’s current IP address with port `5000`. |
+| The video does not play | Open the MJPEG AVI file in VLC or convert it with FFmpeg. |
